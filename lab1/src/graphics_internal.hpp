@@ -1,3 +1,4 @@
+// Общие данные Vulkan и функции подготовки и показа кадра.
 #pragma once
 
 #include <cstdint>
@@ -10,6 +11,7 @@ struct GLFWwindow;
 // commands between prepare() and submitAndPresent(); this layer owns the window.
 namespace graphics::internal {
 
+// Устройство, очередь и изображения окна, доступные другим файлам.
 struct Context {
     VkPhysicalDevice physical_device = VK_NULL_HANDLE;
     VkDevice device = VK_NULL_HANDLE;
@@ -21,12 +23,14 @@ struct Context {
     VkRenderPass render_pass = VK_NULL_HANDLE;
 };
 
+// Текущий framebuffer и буфер команд; пустой результат означает пропуск кадра.
 struct FrameData {
     VkFramebuffer framebuffer = VK_NULL_HANDLE;
     VkCommandBuffer command_buffer = VK_NULL_HANDLE;
     explicit operator bool() const { return command_buffer != VK_NULL_HANDLE; }
 };
 
+// Объявляем общие данные; создаются они один раз в .cpp.
 extern Context context;
 
 bool initialize(GLFWwindow* window);

@@ -1,3 +1,4 @@
+// Геометрия, GPU-буферы, шейдеры и команды рисования сцены.
 #include "renderer.hpp"
 #include "imgui_impl_vulkan.h"
 #include <algorithm>
@@ -8,12 +9,14 @@
 #include <vector>
 
 namespace {
+// Проверяем, что Vulkan-вызов завершился успешно.
 void check(VkResult result, const char* operation) {
     if (result != VK_SUCCESS)
         throw std::runtime_error(std::string(operation) + ": VkResult=" + std::to_string(result));
 }
 }
 
+// Выбираем подходящую память с нужными свойствами.
 uint32_t SceneRenderer::memoryType(uint32_t bits, VkMemoryPropertyFlags flags) const {
     VkPhysicalDeviceMemoryProperties properties;
     vkGetPhysicalDeviceMemoryProperties(physical_, &properties);
@@ -23,6 +26,7 @@ uint32_t SceneRenderer::memoryType(uint32_t bits, VkMemoryPropertyFlags flags) c
     throw std::runtime_error("No suitable Vulkan memory type");
 }
 
+// Создаём буфер и отображаем его память для записи с процессора.
 SceneRenderer::Buffer SceneRenderer::makeBuffer(VkDeviceSize size, VkBufferUsageFlags usage) {
     Buffer result;
     VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
@@ -42,6 +46,7 @@ SceneRenderer::Buffer SceneRenderer::makeBuffer(VkDeviceSize size, VkBufferUsage
     return result;
 }
 
+// Создаём цветовое изображение или глубину и выделяем память.
 SceneRenderer::Image SceneRenderer::makeImage(VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect) {
     Image result;
     VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
@@ -71,6 +76,7 @@ SceneRenderer::Image SceneRenderer::makeImage(VkFormat format, VkImageUsageFlags
     return result;
 }
 
+// Загружаем одну сетку и создаём отдельные параметры трёх цилиндров.
 void SceneRenderer::initialize(VkPhysicalDevice physical, VkDevice device) {
     physical_ = physical;
     device_ = device;
@@ -81,6 +87,7 @@ void SceneRenderer::initialize(VkPhysicalDevice physical, VkDevice device) {
     pool.pPoolSizes = &size;
     check(vkCreateDescriptorPool(device_, &pool, nullptr, &pool_), "Create object descriptor pool");
 
+    // Параметры цилиндра: 50 сегментов, радиус 1, высота 2 по умолчанию.
     auto mesh = cg::makeCylinder(50);
     indexCount_ = static_cast<uint32_t>(mesh.indices.size());
     vertices_ = makeBuffer(mesh.vertices.size() * sizeof(cg::Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
@@ -88,6 +95,7 @@ void SceneRenderer::initialize(VkPhysicalDevice physical, VkDevice device) {
     std::memcpy(vertices_.mapped, mesh.vertices.data(), mesh.vertices.size() * sizeof(cg::Vertex));
     std::memcpy(indices_.mapped, mesh.indices.data(), mesh.indices.size() * sizeof(uint32_t));
 
+    // Шейдер читает UBO объекта через set=0, binding=0.
     VkDescriptorSetLayoutBinding binding{};
     binding.binding = 0;
     binding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
@@ -98,6 +106,7 @@ void SceneRenderer::initialize(VkPhysicalDevice physical, VkDevice device) {
     layout.pBindings = &binding;
     check(vkCreateDescriptorSetLayout(device_, &layout, nullptr, &setLayout_), "Create descriptor layout");
 
+    // Каждому объекту создаём свой uniform buffer и descriptor set.
     for (uint32_t i = 0; i < MaxObjects; ++i) {
         uniforms_[i] = makeBuffer(sizeof(Uniform), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
         VkDescriptorSetAllocateInfo allocate{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
@@ -125,6 +134,7 @@ void SceneRenderer::initialize(VkPhysicalDevice physical, VkDevice device) {
     resize(1000, 800);
 }
 
+// Настраиваем рисование в цвет и глубину; цвет потом покажет ImGui.
 void SceneRenderer::createRenderPass() {
     VkFormatProperties properties;
     vkGetPhysicalDeviceFormatProperties(physical_, depthFormat_, &properties);
@@ -173,6 +183,7 @@ void SceneRenderer::createRenderPass() {
     check(vkCreateRenderPass(device_, &pass, nullptr, &renderPass_), "Create scene render pass");
 }
 
+// Загружаем готовый SPIR-V, полученный при сборке GLSL-шейдера.
 VkShaderModule SceneRenderer::loadShader(const std::string& filename) {
     std::ifstream file(filename, std::ios::binary | std::ios::ate);
     if (!file) throw std::runtime_error("Cannot open shader " + filename);
@@ -189,6 +200,7 @@ VkShaderModule SceneRenderer::loadShader(const std::string& filename) {
     return module;
 }
 
+// Собираем шейдеры и правила обработки вершин и треугольников.
 void SceneRenderer::createPipeline() {
     VkShaderModule vertex = loadShader(std::string(CG_SHADER_DIR) + "/cylinder.vert.spv");
     VkShaderModule fragment = loadShader(std::string(CG_SHADER_DIR) + "/cylinder.frag.spv");
@@ -201,6 +213,7 @@ void SceneRenderer::createPipeline() {
     stages[0].module = vertex;
     stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
     stages[1].module = fragment;
+    // Вход вершины: position в location 0, RGB в location 1.
     VkVertexInputBindingDescription binding{0, sizeof(cg::Vertex), VK_VERTEX_INPUT_RATE_VERTEX};
     VkVertexInputAttributeDescription attributes[] = {
         {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(cg::Vertex, position)},
@@ -217,12 +230,14 @@ void SceneRenderer::createPipeline() {
     viewport.viewportCount = viewport.scissorCount = 1;
     VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
     raster.polygonMode = VK_POLYGON_MODE_FILL;
+    // Не рисуем обратные стороны треугольников.
     raster.cullMode = VK_CULL_MODE_BACK_BIT;
     raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
     raster.lineWidth = 1;
     VkPipelineMultisampleStateCreateInfo multisample{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
     multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
     VkPipelineDepthStencilStateCreateInfo depth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+    // Ближний фрагмент закрывает дальний благодаря проверке глубины.
     depth.depthTestEnable = depth.depthWriteEnable = VK_TRUE;
     depth.depthCompareOp = VK_COMPARE_OP_LESS;
     VkPipelineColorBlendAttachmentState blendAttachment{};
@@ -258,6 +273,7 @@ void SceneRenderer::createPipeline() {
     check(result, "Create cylinder pipeline");
 }
 
+// При новом размере заменяем изображения сцены, дождавшись GPU.
 void SceneRenderer::resize(uint32_t width, uint32_t height) {
     width = std::max(1u, width);
     height = std::max(1u, height);
@@ -279,9 +295,11 @@ void SceneRenderer::resize(uint32_t width, uint32_t height) {
     info.height = height_;
     info.layers = 1;
     check(vkCreateFramebuffer(device_, &info, nullptr, &framebuffer_), "Create scene framebuffer");
+    // Регистрируем цветовую текстуру сцены для показа в ImGui.
     textureSet_ = ImGui_ImplVulkan_AddTexture(sampler_, color_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
+// После ожидания GPU обновляем матрицы и цвета видимых объектов.
 void SceneRenderer::update(const cg::Scene& scene, const cg::Mat4& view, const cg::Mat4& projection,
                            uint32_t objectCount) {
     // The starter's prepare() has waited for the previous frame's fence.
@@ -289,6 +307,7 @@ void SceneRenderer::update(const cg::Scene& scene, const cg::Mat4& view, const c
     objectCount_ = std::min({objectCount, MaxObjects, static_cast<uint32_t>(scene.objects.size())});
     for (uint32_t i = 0; i < objectCount_; ++i) {
         Uniform uniform{};
+        // MVP = проекция * камера * преобразование объекта.
         uniform.mvp = projection * view * scene.modelMatrix(i);
         const auto& tint = scene.objects[i].tint;
         uniform.tint[0] = tint.x;
@@ -299,6 +318,7 @@ void SceneRenderer::update(const cg::Scene& scene, const cg::Mat4& view, const c
     }
 }
 
+// Записываем команды GPU; здесь также задаётся цвет фона сцены.
 void SceneRenderer::record(VkCommandBuffer command) {
     VkClearValue clear[2]{};
     clear[0].color = {{0.055f, 0.075f, 0.105f, 1.f}};
@@ -310,6 +330,7 @@ void SceneRenderer::record(VkCommandBuffer command) {
     begin.clearValueCount = 2;
     begin.pClearValues = clear;
     vkCmdBeginRenderPass(command, &begin, VK_SUBPASS_CONTENTS_INLINE);
+    // Задаём размер рисования и прямоугольник, за который нельзя выходить.
     VkViewport viewport{0, 0, static_cast<float>(width_), static_cast<float>(height_), 0, 1};
     VkRect2D scissor{{0, 0}, {width_, height_}};
     vkCmdSetViewport(command, 0, 1, &viewport);
@@ -318,6 +339,7 @@ void SceneRenderer::record(VkCommandBuffer command) {
     VkDeviceSize offset = 0;
     vkCmdBindVertexBuffers(command, 0, 1, &vertices_.buffer, &offset);
     vkCmdBindIndexBuffer(command, indices_.buffer, 0, VK_INDEX_TYPE_UINT32);
+    // Перед каждым draw подключаем свой descriptor set в один и тот же слот set=0.
     for (uint32_t i = 0; i < objectCount_; ++i) {
         vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 0,
                                 1, &objectSets_[i], 0, nullptr);
@@ -326,18 +348,21 @@ void SceneRenderer::record(VkCommandBuffer command) {
     vkCmdEndRenderPass(command);
 }
 
+// Снимаем отображение памяти и удаляем буфер.
 void SceneRenderer::destroy(Buffer& buffer) {
     if (buffer.mapped) vkUnmapMemory(device_, buffer.memory);
     if (buffer.buffer) vkDestroyBuffer(device_, buffer.buffer, nullptr);
     if (buffer.memory) vkFreeMemory(device_, buffer.memory, nullptr);
     buffer = {};
 }
+// Удаляем view, затем изображение и память.
 void SceneRenderer::destroy(Image& image) {
     if (image.view) vkDestroyImageView(device_, image.view, nullptr);
     if (image.image) vkDestroyImage(device_, image.image, nullptr);
     if (image.memory) vkFreeMemory(device_, image.memory, nullptr);
     image = {};
 }
+// Убираем текстуру из ImGui и удаляем framebuffer сцены.
 void SceneRenderer::destroyTarget() {
     if (textureSet_) ImGui_ImplVulkan_RemoveTexture(textureSet_);
     textureSet_ = VK_NULL_HANDLE;
@@ -346,6 +371,7 @@ void SceneRenderer::destroyTarget() {
     destroy(depth_);
     destroy(color_);
 }
+// Ждём завершения GPU и освобождаем все ресурсы renderer.
 void SceneRenderer::shutdown() {
     if (!device_) return;
     vkDeviceWaitIdle(device_);

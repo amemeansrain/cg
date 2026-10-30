@@ -1,3 +1,4 @@
+// Инфраструктура Vulkan: устройство, вывод в окно и синхронизация.
 // Adapted from the supplied laboratory starter, graphics_internal.cpp.
 // Keeps its Context, FrameData and two command-buffer rendering architecture.
 #include "graphics_internal.hpp"
@@ -16,6 +17,7 @@
 #pragma warning(push)
 #pragma warning(disable: 4100 4189 4324)
 #endif
+// Подключаем реализацию библиотеки управления памятью Vulkan.
 #define VMA_IMPLEMENTATION
 #include <vk_mem_alloc.h>
 #ifdef _MSC_VER
@@ -31,12 +33,14 @@ Context context;
 
 namespace {
 
+// Сохраняем окно и подключение к Vulkan.
 GLFWwindow* window = nullptr;
 vkb::Instance instance;
 VkSurfaceKHR surface = VK_NULL_HANDLE;
 VkQueue presentQueue = VK_NULL_HANDLE;
 uint32_t presentQueueIndex = 0;
 
+// Swapchain — изображения, которые по очереди выводятся в окно.
 VkSwapchainKHR swapchain = VK_NULL_HANDLE;
 VkColorSpaceKHR swapchainColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
 std::vector<VkImageView> swapchainViews;
@@ -51,27 +55,32 @@ VmaAllocation depthAllocation = VK_NULL_HANDLE;
 VkImageView depthView = VK_NULL_HANDLE;
 std::vector<VkFramebuffer> framebuffers;
 
+// Fence нужен для ожидания CPU, семафоры — для рисования и показа.
 VkSemaphore imageAvailable = VK_NULL_HANDLE;
 std::vector<VkSemaphore> imageFinished;
 VkFence frameFence = VK_NULL_HANDLE;
 VkCommandPool commandPool = VK_NULL_HANDLE;
 VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
 
+// У ImGui отдельные текстуры и буфер команд.
 VkDescriptorPool imguiDescriptorPool = VK_NULL_HANDLE;
 VkRenderPass imguiRenderPass = VK_NULL_HANDLE;
 std::vector<VkFramebuffer> imguiFramebuffers;
 VkCommandPool imguiCommandPool = VK_NULL_HANDLE;
 VkCommandBuffer imguiCommandBuffer = VK_NULL_HANDLE;
 
+// При ошибке Vulkan сообщаем название операции.
 void check(VkResult result, const char* operation) {
     if (result != VK_SUCCESS)
         throw std::runtime_error(std::string(operation) + " failed (VkResult " + std::to_string(result) + ")");
 }
 
+// Проверяем ошибки Vulkan-вызовов внутри ImGui.
 void checkImGuiResult(VkResult result) {
     if (result < 0) check(result, "ImGui Vulkan operation");
 }
 
+// Выбираем поддерживаемый формат буфера глубины.
 VkFormat selectDepthFormat() {
     const VkFormat candidates[] = {VK_FORMAT_D24_UNORM_S8_UINT,
                                    VK_FORMAT_D32_SFLOAT_S8_UINT,
@@ -85,6 +94,7 @@ VkFormat selectDepthFormat() {
     throw std::runtime_error("No supported depth attachment format");
 }
 
+// Удаляем изображения и связанные ресурсы старого окна вывода.
 void destroySwapchainResources() {
     for (auto framebuffer : imguiFramebuffers) vkDestroyFramebuffer(context.device, framebuffer, nullptr);
     imguiFramebuffers.clear();
@@ -103,6 +113,7 @@ void destroySwapchainResources() {
     swapchain = VK_NULL_HANDLE;
 }
 
+// Первый проход очищает окно, второй рисует в нём ImGui.
 void createRenderPasses() {
     VkAttachmentDescription attachments[2]{};
     attachments[0].format = context.swapchain_format;
@@ -147,6 +158,7 @@ void createRenderPasses() {
     check(vkCreateRenderPass(context.device, &pass, nullptr, &context.render_pass), "Create scene render pass");
 
     // The second pass overlays ImGui and transitions the image for presentation.
+    // Сохраняем фон и после ImGui готовим изображение к показу.
     attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
     attachments[0].initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     attachments[0].finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
@@ -160,6 +172,7 @@ void createRenderPasses() {
     check(vkCreateRenderPass(context.device, &pass, nullptr, &imguiRenderPass), "Create ImGui render pass");
 }
 
+// Связываем изображения окна с глубиной и создаём семафоры показа.
 void createDepthAndFramebuffers() {
     VkImageCreateInfo image{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     image.imageType = VK_IMAGE_TYPE_2D;
@@ -209,6 +222,7 @@ void createDepthAndFramebuffers() {
     }
 }
 
+// Создаём новый набор изображений нужного размера.
 void replaceSwapchain(uint32_t width, uint32_t height) {
     vkb::SwapchainBuilder builder(context.physical_device, context.device, surface,
                                   context.graphics_queue_index, presentQueueIndex);
@@ -247,6 +261,7 @@ void replaceSwapchain(uint32_t width, uint32_t height) {
     currentImage = UINT32_MAX;
 }
 
+// Ждём GPU и пересоздаём ресурсы после изменения размера окна.
 void rebuildSwapchain() {
     int width = 0, height = 0;
     glfwGetFramebufferSize(window, &width, &height);
@@ -260,6 +275,7 @@ void rebuildSwapchain() {
     resizeRequired = false;
 }
 
+// Выделяем буфер, в который будем записывать команды GPU.
 void createCommandBuffer(VkCommandPool& pool, VkCommandBuffer& buffer) {
     VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
@@ -272,6 +288,7 @@ void createCommandBuffer(VkCommandPool& pool, VkCommandBuffer& buffer) {
     check(vkAllocateCommandBuffers(context.device, &allocation, &buffer), "Allocate command buffer");
 }
 
+// Подключаем ImGui к устройству Vulkan и его текстурам.
 void initializeImGui() {
     // ImGui 1.91 uses a COMBINED_IMAGE_SAMPLER for each font/registered texture.
     const VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 16};
@@ -301,6 +318,7 @@ void initializeImGui() {
     // ImGui_ImplVulkan_NewFrame(), called by main, uploads the font atlas.
 }
 
+// Записываем команды рисования панели и готовой текстуры сцены.
 void drawImGui() {
     check(vkResetCommandBuffer(imguiCommandBuffer, 0), "Reset ImGui command buffer");
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -318,6 +336,7 @@ void drawImGui() {
 
 } // namespace
 
+// Создаём Vulkan, выбираем GPU, готовим окно вывода и ImGui.
 bool initialize(GLFWwindow* appWindow) {
     window = appWindow;
     try {
@@ -381,6 +400,7 @@ bool initialize(GLFWwindow* appWindow) {
         const VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         check(vkCreateSemaphore(context.device, &semaphore, nullptr, &imageAvailable), "Create acquire semaphore");
         VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        // Первый кадр не должен ждать ещё не запущенную работу.
         fence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
         check(vkCreateFence(context.device, &fence, nullptr, &frameFence), "Create frame fence");
         createCommandBuffer(commandPool, commandBuffer);
@@ -393,6 +413,7 @@ bool initialize(GLFWwindow* appWindow) {
     }
 }
 
+// Ждём GPU и удаляем ресурсы до уничтожения устройства.
 void shutdown() {
     if (context.device) {
         vkDeviceWaitIdle(context.device);
@@ -428,12 +449,14 @@ void shutdown() {
     window = nullptr;
 }
 
+// Ставим флаг; пересоздание выполним перед следующим кадром.
 void resize(uint32_t, uint32_t) {
     // Query the actual framebuffer dimensions at rebuild time (Retina-aware).
     // A zero-size notification is retained until the window is restored.
     resizeRequired = true;
 }
 
+// Ждём завершения прошлого кадра и получаем изображение для нового.
 FrameData prepare() {
     framePrepared = false;
     int width = 0, height = 0;
@@ -444,6 +467,7 @@ FrameData prepare() {
 
     // Acquisition can become out-of-date between GLFW polling and this call.
     // Retry once; keep the fence signaled when no frame will be submitted.
+    // Если swapchain устарел, пересоздаём его и повторяем получение.
     for (int attempt = 0; attempt < 2; ++attempt) {
         const VkResult result = vkAcquireNextImageKHR(context.device, swapchain, UINT64_MAX,
                                                       imageAvailable, VK_NULL_HANDLE, &currentImage);
@@ -464,6 +488,7 @@ FrameData prepare() {
     return {};
 }
 
+// Отправляем команды сцены и ImGui, затем показываем кадр.
 void submitAndPresent() {
     if (!framePrepared) return;
     drawImGui();
@@ -479,10 +504,12 @@ void submitAndPresent() {
     submit.pSignalSemaphores = &imageFinished.at(currentImage);
     // Reset only when submitting. Resetting before a failed acquire can deadlock
     // the next frame forever because nobody would signal the fence.
+    // Сбрасываем fence только перед отправкой, иначе возможно вечное ожидание.
     check(vkResetFences(context.device, 1, &frameFence), "Reset frame fence");
     check(vkQueueSubmit(context.graphics_queue, 1, &submit, frameFence), "Submit frame");
     framePrepared = false;
 
+    // Показ изображения ждёт семафор завершения рисования.
     VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     present.waitSemaphoreCount = 1;
     present.pWaitSemaphores = &imageFinished.at(currentImage);

@@ -1,3 +1,4 @@
+// Ресурсы отрисовки сцены и функции управления ими.
 #pragma once
 
 #include "cylinder.hpp"
@@ -6,11 +7,11 @@
 #include <array>
 #include <string>
 
-// The scene is rendered into a color/depth framebuffer. ImGui displays the
-// color attachment as a texture; the actual geometry is drawn by Vulkan.
 class SceneRenderer {
 public:
+    // Максимум три цилиндра; для каждого выделяются свои параметры.
     static constexpr uint32_t MaxObjects = 3;
+    // Создаём ресурсы, обновляем данные, записываем рисование и освобождаем память.
     void initialize(VkPhysicalDevice physical, VkDevice device);
     void resize(uint32_t width, uint32_t height);
     void update(const cg::Scene& scene, const cg::Mat4& view, const cg::Mat4& projection,
@@ -23,16 +24,19 @@ public:
     uint32_t indexCount() const { return indexCount_; }
 
 private:
+    // GPU-буфер, его память и указатель для записи с CPU.
     struct Buffer {
         VkBuffer buffer = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
         void* mapped = nullptr;
     };
+    // Изображение, его память и view для доступа из Vulkan.
     struct Image {
         VkImage image = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
         VkImageView view = VK_NULL_HANDLE;
     };
+    // UBO объекта: матрица MVP и цвет, всего 80 байт.
     struct alignas(16) Uniform {
         cg::Mat4 mvp;
         float tint[4];
@@ -58,6 +62,7 @@ private:
     VkSampler sampler_ = VK_NULL_HANDLE;
     VkDescriptorSet textureSet_ = VK_NULL_HANDLE;
     VkFormat depthFormat_ = VK_FORMAT_D32_SFLOAT;
+    // Геометрия общая; uniform buffers и descriptor sets отдельные.
     Buffer vertices_, indices_;
     std::array<Buffer, MaxObjects> uniforms_{};
     std::array<VkDescriptorSet, MaxObjects> objectSets_{};

@@ -1,6 +1,8 @@
+# Собираем зависимости, шейдеры, приложение и тесты.
 cmake_minimum_required(VERSION 3.24)
 project(cg_lab2 VERSION 1.0 LANGUAGES C CXX)
 
+# Используем стандарт C++20.
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -20,6 +22,7 @@ set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
 set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
 add_subdirectory("${CG_GLFW_DIR}" "${CMAKE_BINARY_DIR}/glfw")
 
+# На Mac подключаем MoltenVK, на других системах — Vulkan SDK.
 if(APPLE)
   set(CG_MOLTENVK_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.deps/MoltenVK/MoltenVK" CACHE PATH "MoltenVK library root")
   find_path(CG_VULKAN_INCLUDE_DIR vulkan/vulkan.h
@@ -46,6 +49,7 @@ set(VMA_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
 add_subdirectory("third_party/vk-bootstrap-1.4.321" "${CMAKE_BINARY_DIR}/vk-bootstrap")
 add_subdirectory("third_party/VulkanMemoryAllocator-3.4.0" "${CMAKE_BINARY_DIR}/vma")
 
+# Собираем интерфейс с обработкой событий GLFW и рисованием Vulkan.
 add_library(cg_imgui STATIC
   "${CG_IMGUI_DIR}/imgui.cpp"
   "${CG_IMGUI_DIR}/imgui_draw.cpp"
@@ -62,6 +66,7 @@ if(NOT CG_GLSLANG)
   message(FATAL_ERROR "glslang is missing. Run scripts/bootstrap_deps.sh first.")
 endif()
 set(CG_SHADER_OUTPUTS)
+# Компилируем GLSL в SPIR-V; изменённые шейдеры собираются заново.
 foreach(shader cylinder.vert cylinder.frag marker.vert marker.frag)
   set(shader_out "${CMAKE_BINARY_DIR}/shaders/${shader}.spv")
   add_custom_command(OUTPUT "${shader_out}"
@@ -74,11 +79,13 @@ foreach(shader cylinder.vert cylinder.frag marker.vert marker.frag)
 endforeach()
 add_custom_target(cg_shaders DEPENDS ${CG_SHADER_OUTPUTS})
 
+# Указываем исходники основной программы.
 add_executable(cg_lab2 src/main.cpp src/application.cpp src/graphics_internal.cpp src/renderer.cpp)
 target_include_directories(cg_lab2 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_include_directories(cg_lab2 SYSTEM PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/third_party/VulkanMemoryAllocator-3.4.0/include")
 target_link_libraries(cg_lab2 PRIVATE cg_imgui vk-bootstrap::vk-bootstrap GPUOpen::VulkanMemoryAllocator)
+# Передаём программе пути к шейдерам и шрифту.
 target_compile_definitions(cg_lab2 PRIVATE
   CG_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders"
   CG_FONT_PATH="${CG_IMGUI_DIR}/misc/fonts/Roboto-Medium.ttf")
@@ -102,6 +109,7 @@ else()
   target_compile_options(cg_lab2 PRIVATE -Wall -Wextra -Wpedantic -Wno-missing-field-initializers)
 endif()
 
+# Собираем и регистрируем CPU-тесты.
 if(CG_BUILD_TESTS)
   enable_testing()
   add_executable(core_tests tests/core_tests.cpp)

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
+# Подготавливаем зависимости, собираем Release и запускаем тесты.
 set -euo pipefail
+# Находим папку проекта независимо от места запуска скрипта.
 project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 "$project_dir/scripts/bootstrap_deps.sh"
 if [[ -x "$project_dir/.deps/python/cmake/data/bin/cmake" ]]; then

@@ -1,4 +1,4 @@
-// Application interface adapted from Vladimir Bakharev's vulkan-starter-app.
+// Интерфейс второй лабы: камера, материал и источники света.
 #include "application.hpp"
 #include "renderer.hpp"
 #include <imgui.h>
@@ -13,6 +13,7 @@ cg::Scene scene;
 int selectedPoint = 0, selectedSpot = 0;
 cg::Mat4 view, projection;
 
+// Меняем положение камеры, три угла поворота и угол обзора.
 void cameraControls() {
     auto& camera = scene.camera;
     ImGui::TextUnformatted("Position X / Y / Z");
@@ -23,6 +24,7 @@ void cameraControls() {
     ImGui::SliderFloat("Field of view", &camera.fovDegrees, 15, 100, "%.0f deg", ImGuiSliderFlags_AlwaysClamp);
 }
 
+// Меняем основной цвет, цвет блика и shininess материала.
 void materialControls() {
     auto& material = scene.model.material;
     ImGui::ColorEdit3("Albedo", &material.albedo.x);
@@ -30,6 +32,7 @@ void materialControls() {
     ImGui::SliderFloat("Shininess", &material.shininess, 1, 256, "%.0f", ImGuiSliderFlags_AlwaysClamp);
 }
 
+// Общее управление списком: выбрать, добавить и удалить источник.
 template<class Light>
 void chooseLight(const char* label, std::vector<Light>& lights, int& selected) {
     selected = std::clamp(selected, 0, std::max(0, static_cast<int>(lights.size()) - 1));
@@ -44,11 +47,13 @@ void chooseLight(const char* label, std::vector<Light>& lights, int& selected) {
         }
         ImGui::EndCombo();
     }
+    // Новый источник получает начальные значения из scene.hpp.
     if (ImGui::Button("Add")) {
         lights.emplace_back();
         selected = static_cast<int>(lights.size()) - 1;
     }
     ImGui::SameLine();
+    // Если список пуст, удаление недоступно.
     ImGui::BeginDisabled(lights.empty());
     if (ImGui::Button("Remove")) {
         lights.erase(lights.begin() + selected);
@@ -57,6 +62,7 @@ void chooseLight(const char* label, std::vector<Light>& lights, int& selected) {
     ImGui::EndDisabled();
 }
 
+// Настройки ambient, направленного, точечного света и прожекторов.
 void lightControls() {
     if (ImGui::CollapsingHeader("Ambient", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::ColorEdit3("Ambient color", &scene.ambientColor.x);
@@ -70,6 +76,7 @@ void lightControls() {
         ImGui::SliderFloat("Sun intensity", &light.intensity, 0, 5, "%.2f", ImGuiSliderFlags_AlwaysClamp);
     }
     if (ImGui::CollapsingHeader("Point lights", ImGuiTreeNodeFlags_DefaultOpen)) {
+        // Разделяем одинаково названные виджеты разных групп света.
         ImGui::PushID("point");
         chooseLight("Point", scene.pointLights, selectedPoint);
         if (!scene.pointLights.empty()) {
@@ -92,6 +99,7 @@ void lightControls() {
             ImGui::DragFloat3("##direction", &light.direction.x, .01f);
             ImGui::ColorEdit3("Color", &light.color.x);
             ImGui::SliderFloat("Intensity", &light.intensity, 0, 150, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            // Внутренний полуугол не должен превышать внешний.
             if (ImGui::SliderFloat("Inner half-angle", &light.innerAngleDegrees, 0, 89, "%.1f deg", ImGuiSliderFlags_AlwaysClamp))
                 light.outerAngleDegrees = std::max(light.outerAngleDegrees, light.innerAngleDegrees);
             ImGui::SliderFloat("Outer half-angle", &light.outerAngleDegrees,
@@ -101,6 +109,7 @@ void lightControls() {
     }
 }
 
+// Собираем вкладки и переключатель показа световых маркеров.
 void controls() {
     ImGui::TextUnformatted("LAB 2 / CAMERA & LIGHTING");
     ImGui::TextDisabled("Variant 8 - Cylinder, 50 segments");
@@ -118,6 +127,7 @@ void controls() {
 }
 }
 
+// Настраиваем тему, шрифт и ресурсы отрисовки.
 bool initialize() {
     ImGui::StyleColorsDark();
     auto& io = ImGui::GetIO();
@@ -128,6 +138,7 @@ bool initialize() {
     return true;
 }
 
+// Читаем настройки, определяем размер сцены и пересчитываем камеру.
 void update() {
     ImGui::SetNextWindowPos({0, 0});
     ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
@@ -145,17 +156,20 @@ void update() {
     ImGui::EndChild();
 
     ImGui::SetCursorPos(sceneCursor);
+    // Учитываем физические пиксели Retina.
     const auto framebufferScale = ImGui::GetIO().DisplayFramebufferScale;
     renderer.resize(static_cast<uint32_t>(sceneWidth * framebufferScale.x),
                     static_cast<uint32_t>(sceneHeight * framebufferScale.y));
     ImGui::Image(static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(renderer.texture())),
                  {sceneWidth, sceneHeight});
+    // Матрицы зависят от камеры; FOV редактируется, near=0.1, far=100.
     view = scene.camera.view();
     const float aspect = static_cast<float>(renderer.width()) / renderer.height();
     projection = cg::perspectiveRH_ZO(cg::radians(scene.camera.fovDegrees), aspect, .1f, 100.f, true);
     ImGui::End();
 }
 
+// Передаём свет и материал на GPU, затем записываем рисование сцены.
 void render(const graphics::internal::FrameData& fd) {
     if (!fd.command_buffer) return;
     auto& ctx = graphics::internal::context;
@@ -179,5 +193,6 @@ void render(const graphics::internal::FrameData& fd) {
     if (vkEndCommandBuffer(fd.command_buffer) != VK_SUCCESS) throw std::runtime_error("End commands failed");
 }
 
+// Удаляем ресурсы сцены перед выключением Vulkan.
 void shutdown() { renderer.shutdown(); }
 }

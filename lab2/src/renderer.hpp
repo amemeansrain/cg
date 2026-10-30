@@ -1,3 +1,4 @@
+// Ресурсы отрисовки сцены и функции управления ими.
 #pragma once
 
 #include "cylinder.hpp"
@@ -7,9 +8,9 @@
 #include <string>
 #include <vector>
 
-// Vulkan renders into an offscreen color/depth target displayed by ImGui.
 class SceneRenderer {
 public:
+    // Создаём ресурсы, обновляем данные, записываем рисование и освобождаем память.
     void initialize(VkPhysicalDevice physical, VkDevice device);
     void resize(uint32_t width, uint32_t height);
     void update(const cg::Scene& scene, const cg::Mat4& view, const cg::Mat4& projection);
@@ -21,30 +22,36 @@ public:
     uint32_t indexCount() const { return indexCount_; }
 
 private:
+    // GPU-буфер, его память и указатель для записи с CPU.
     struct Buffer {
         VkBuffer buffer = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
         void* mapped = nullptr;
         VkDeviceSize size = 0;
     };
+    // Изображение, его память и view для доступа из Vulkan.
     struct Image {
         VkImage image = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
         VkImageView view = VK_NULL_HANDLE;
     };
+    // Маркеры света используют XYZ и RGB, без нормалей.
     struct MarkerVertex { float position[3], color[3]; };
-    // Each field occupies complete 16-byte slots, matching GLSL std140/std430.
+    // Общий UBO сцены: камера, свет и числа источников; set=0, binding=0.
     struct alignas(16) SceneUniform {
         cg::Mat4 viewProjection;
         cg::Vec4 cameraPosition, ambient, directionalDirection, directionalColorIntensity;
         std::array<uint32_t, 4> lightCounts{};
     };
+    // UBO модели: матрица и материал; set=1, binding=0.
     struct alignas(16) ModelUniform {
         cg::Mat4 model;
         cg::Vec4 albedo, specularShininess;
     };
+    // Формат одного источника в SSBO; данные упакованы в vec4.
     struct alignas(16) PointData { cg::Vec4 position, colorIntensity; };
     struct alignas(16) SpotData { cg::Vec4 position, directionInner, colorIntensity, outer; };
+    // Проверяем совпадение размеров CPU-структур с разметкой шейдера.
     static_assert(sizeof(SceneUniform) == 144 && sizeof(ModelUniform) == 96);
     static_assert(sizeof(PointData) == 32 && sizeof(SpotData) == 64);
 
@@ -76,6 +83,7 @@ private:
     VkDescriptorSet textureSet_ = VK_NULL_HANDLE, sceneSet_ = VK_NULL_HANDLE,
                     modelSet_ = VK_NULL_HANDLE;
     VkFormat depthFormat_ = VK_FORMAT_D32_SFLOAT;
+    // Отдельные буферы для сетки, света и его визуализации.
     Buffer vertices_, indices_, sceneUniform_, pointBuffer_, spotBuffer_, markerVertices_, lineVertices_;
     Buffer modelUniform_;
     Image color_, depth_;

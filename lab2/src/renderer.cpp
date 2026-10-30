@@ -1,3 +1,4 @@
+// Геометрия, GPU-буферы, шейдеры и команды рисования сцены.
 #include "renderer.hpp"
 #include "imgui_impl_vulkan.h"
 #include <algorithm>
@@ -9,12 +10,14 @@
 #include <vector>
 
 namespace {
+// Проверяем, что Vulkan-вызов завершился успешно.
 void check(VkResult result, const char* operation) {
     if (result != VK_SUCCESS)
         throw std::runtime_error(std::string(operation) + ": VkResult=" + std::to_string(result));
 }
 }
 
+// Выбираем подходящую память с нужными свойствами.
 uint32_t SceneRenderer::memoryType(uint32_t bits, VkMemoryPropertyFlags flags) const {
     VkPhysicalDeviceMemoryProperties properties;
     vkGetPhysicalDeviceMemoryProperties(physical_, &properties);
@@ -24,6 +27,7 @@ uint32_t SceneRenderer::memoryType(uint32_t bits, VkMemoryPropertyFlags flags) c
     throw std::runtime_error("No suitable Vulkan memory type");
 }
 
+// Создаём буфер и отображаем его память для записи с процессора.
 SceneRenderer::Buffer SceneRenderer::makeBuffer(VkDeviceSize size, VkBufferUsageFlags usage) {
     Buffer result;
     result.size = size;
@@ -44,6 +48,7 @@ SceneRenderer::Buffer SceneRenderer::makeBuffer(VkDeviceSize size, VkBufferUsage
     return result;
 }
 
+// Создаём цветовое изображение или глубину и выделяем память.
 SceneRenderer::Image SceneRenderer::makeImage(VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect) {
     Image result;
     VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
@@ -73,6 +78,7 @@ SceneRenderer::Image SceneRenderer::makeImage(VkFormat format, VkImageUsageFlags
     return result;
 }
 
+// Если места мало, увеличиваем буфер, не превышая лимит GPU.
 bool SceneRenderer::ensureBuffer(Buffer& buffer, VkDeviceSize required, VkBufferUsageFlags usage,
                                  VkDeviceSize maximum) {
     required = std::max<VkDeviceSize>(required, 16);
@@ -85,6 +91,7 @@ bool SceneRenderer::ensureBuffer(Buffer& buffer, VkDeviceSize required, VkBuffer
     return true;
 }
 
+// Привязываем буфер к нужному binding; после расширения обновляем ссылку.
 void SceneRenderer::writeSceneBuffer(uint32_t binding, const Buffer& buffer, VkDescriptorType type) {
     VkDescriptorBufferInfo info{buffer.buffer, 0, buffer.size};
     VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
@@ -96,6 +103,7 @@ void SceneRenderer::writeSceneBuffer(uint32_t binding, const Buffer& buffer, VkD
     vkUpdateDescriptorSets(device_, 1, &write, 0, nullptr);
 }
 
+// Создаём сетку, буферы и два набора дескрипторов: сцена и модель.
 void SceneRenderer::initialize(VkPhysicalDevice physical, VkDevice device) {
     physical_ = physical;
     device_ = device;
@@ -112,6 +120,7 @@ void SceneRenderer::initialize(VkPhysicalDevice physical, VkDevice device) {
     pool.pPoolSizes = sizes;
     check(vkCreateDescriptorPool(device_, &pool, nullptr, &pool_), "Create scene/model descriptor pool");
 
+    // Параметры цилиндра: 50 сегментов, радиус 1, высота 2 по умолчанию.
     auto mesh = cg::makeCylinder(50);
     indexCount_ = static_cast<uint32_t>(mesh.indices.size());
     vertices_ = makeBuffer(mesh.vertices.size() * sizeof(cg::Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
@@ -119,6 +128,7 @@ void SceneRenderer::initialize(VkPhysicalDevice physical, VkDevice device) {
     std::memcpy(vertices_.mapped, mesh.vertices.data(), mesh.vertices.size() * sizeof(cg::Vertex));
     std::memcpy(indices_.mapped, mesh.indices.data(), mesh.indices.size() * sizeof(uint32_t));
 
+    // set=0: UBO сцены в binding 0, SSBO точек и прожекторов в 1 и 2.
     VkDescriptorSetLayoutBinding sceneBindings[3]{};
     for (uint32_t i = 0; i < 3; ++i) {
         sceneBindings[i].binding = i;
@@ -130,6 +140,7 @@ void SceneRenderer::initialize(VkPhysicalDevice physical, VkDevice device) {
     layout.bindingCount = 3;
     layout.pBindings = sceneBindings;
     check(vkCreateDescriptorSetLayout(device_, &layout, nullptr, &sceneLayout_), "Create scene descriptor layout");
+    // set=1: матрица модели и материал в одном UBO.
     VkDescriptorSetLayoutBinding modelBinding{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
                                              VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     layout.bindingCount = 1;
@@ -140,6 +151,7 @@ void SceneRenderer::initialize(VkPhysicalDevice physical, VkDevice device) {
     allocate.descriptorSetCount = 1;
     allocate.pSetLayouts = &sceneLayout_;
     check(vkAllocateDescriptorSets(device_, &allocate, &sceneSet_), "Allocate scene descriptor");
+    // Создаём буферы; реальные длины списков света передаются отдельно.
     sceneUniform_ = makeBuffer(sizeof(SceneUniform), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
     pointBuffer_ = makeBuffer(sizeof(PointData), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
     spotBuffer_ = makeBuffer(sizeof(SpotData), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
@@ -169,6 +181,7 @@ void SceneRenderer::initialize(VkPhysicalDevice physical, VkDevice device) {
     resize(1000, 800);
 }
 
+// Настраиваем рисование в цвет и глубину; цвет потом покажет ImGui.
 void SceneRenderer::createRenderPass() {
     VkFormatProperties properties;
     vkGetPhysicalDeviceFormatProperties(physical_, depthFormat_, &properties);
@@ -217,6 +230,7 @@ void SceneRenderer::createRenderPass() {
     check(vkCreateRenderPass(device_, &pass, nullptr, &renderPass_), "Create scene render pass");
 }
 
+// Загружаем готовый SPIR-V, полученный при сборке GLSL-шейдера.
 VkShaderModule SceneRenderer::loadShader(const std::string& filename) {
     std::ifstream file(filename, std::ios::binary | std::ios::ate);
     if (!file) throw std::runtime_error("Cannot open shader " + filename);
@@ -233,6 +247,7 @@ VkShaderModule SceneRenderer::loadShader(const std::string& filename) {
     return module;
 }
 
+// Три pipeline: освещённый цилиндр, цветные кубы и белые линии.
 void SceneRenderer::createPipelines() {
     VkDescriptorSetLayout layouts[] = {sceneLayout_, modelLayout_};
     VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -244,6 +259,7 @@ void SceneRenderer::createPipelines() {
     linePipeline_ = createPipeline(true, VK_PRIMITIVE_TOPOLOGY_LINE_LIST);
 }
 
+// Выбираем шейдеры и тип примитивов: треугольники или линии.
 VkPipeline SceneRenderer::createPipeline(bool unlit, VkPrimitiveTopology topology) {
     const std::string prefix = std::string(CG_SHADER_DIR) + (unlit ? "/marker" : "/cylinder");
     VkShaderModule vertex = loadShader(prefix + ".vert.spv");
@@ -257,6 +273,7 @@ VkPipeline SceneRenderer::createPipeline(bool unlit, VkPrimitiveTopology topolog
     stages[0].module = vertex;
     stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
     stages[1].module = fragment;
+    // location 0 — XYZ; location 1 — нормаль цилиндра или RGB маркера.
     VkVertexInputBindingDescription binding{0,
         static_cast<uint32_t>(unlit ? sizeof(MarkerVertex) : sizeof(cg::Vertex)), VK_VERTEX_INPUT_RATE_VERTEX};
     VkVertexInputAttributeDescription attributes[] = {
@@ -314,6 +331,7 @@ VkPipeline SceneRenderer::createPipeline(bool unlit, VkPrimitiveTopology topolog
     return output;
 }
 
+// При новом размере заменяем изображения сцены, дождавшись GPU.
 void SceneRenderer::resize(uint32_t width, uint32_t height) {
     width = std::max(1u, width);
     height = std::max(1u, height);
@@ -335,19 +353,22 @@ void SceneRenderer::resize(uint32_t width, uint32_t height) {
     info.height = height_;
     info.layers = 1;
     check(vkCreateFramebuffer(device_, &info, nullptr, &framebuffer_), "Create scene framebuffer");
+    // Регистрируем цветовую текстуру сцены для показа в ImGui.
     textureSet_ = ImGui_ImplVulkan_AddTexture(sampler_, color_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
 namespace {
+// Упаковываем три компоненты и дополнительное число в vec4.
 cg::Vec4 pack(cg::Vec3 v, float w = 0) { return {v.x, v.y, v.z, w}; }
+// Нулевое направление заменяем направлением вниз.
 cg::Vec3 safeDirection(cg::Vec3 v) {
     const float magnitude = cg::length(v);
     return magnitude > 1e-6f && std::isfinite(magnitude) ? v / magnitude : cg::Vec3{0, -1, 0};
 }
 }
 
+// После ожидания GPU обновляем данные камеры, материала и всех источников.
 void SceneRenderer::update(const cg::Scene& scene, const cg::Mat4& view, const cg::Mat4& projection) {
-    // prepare() has waited for the previous frame's fence before these writes.
     if (scene.pointLights.size() > maxStorageRange_ / sizeof(PointData) ||
         scene.spotLights.size() > maxStorageRange_ / sizeof(SpotData))
         throw std::runtime_error("Light count exceeds the GPU storage buffer limit");
@@ -357,11 +378,13 @@ void SceneRenderer::update(const cg::Scene& scene, const cg::Mat4& view, const c
     if (ensureBuffer(spotBuffer_, std::max<size_t>(1, scene.spotLights.size()) * sizeof(SpotData),
                      VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, maxStorageRange_))
         writeSceneBuffer(2, spotBuffer_, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+    // Копируем позиции, RGB и интенсивности точечных источников в SSBO.
     auto* points = static_cast<PointData*>(pointBuffer_.mapped);
     for (size_t i = 0; i < scene.pointLights.size(); ++i) {
         const auto& light = scene.pointLights[i];
         points[i] = {pack(light.position), pack(light.color, std::max(0.f, light.intensity))};
     }
+    // Для прожекторов также сохраняем направление и косинусы полууглов.
     auto* spots = static_cast<SpotData*>(spotBuffer_.mapped);
     for (size_t i = 0; i < scene.spotLights.size(); ++i) {
         const auto& light = scene.spotLights[i];
@@ -371,6 +394,7 @@ void SceneRenderer::update(const cg::Scene& scene, const cg::Mat4& view, const c
                     pack(light.color, std::max(0.f, light.intensity)),
                     {std::cos(cg::radians(outer)), 0, 0, 0}};
     }
+    // Передаём общие параметры и количество точек и прожекторов.
     SceneUniform globals{};
     globals.viewProjection = projection * view;
     globals.cameraPosition = pack(scene.camera.position, 1);
@@ -381,6 +405,7 @@ void SceneRenderer::update(const cg::Scene& scene, const cg::Mat4& view, const c
                           static_cast<uint32_t>(scene.spotLights.size()), 0, 0};
     std::memcpy(sceneUniform_.mapped, &globals, sizeof(globals));
 
+    // Отдельно передаём матрицу и материал цилиндра.
     const auto& material = scene.model.material;
     ModelUniform uniform{scene.model.transform, pack(material.albedo),
                          pack(material.specular, material.shininess)};
@@ -388,11 +413,13 @@ void SceneRenderer::update(const cg::Scene& scene, const cg::Mat4& view, const c
     updateMarkers(scene);
 }
 
+// Создаём рисунки источников; выключенный показ не отключает сам свет.
 void SceneRenderer::updateMarkers(const cg::Scene& scene) {
     std::vector<MarkerVertex> triangles, lines;
     const auto markerVertex = [](cg::Vec3 p, cg::Vec3 color) {
         return MarkerVertex{{p.x, p.y, p.z}, {color.x, color.y, color.z}};
     };
+    // Маленький куб показывает положение и цвет источника.
     const auto cube = [&triangles, &markerVertex](cg::Vec3 center, cg::Vec3 color) {
         constexpr float size = .09f;
         constexpr int indices[] = {0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,
@@ -406,15 +433,18 @@ void SceneRenderer::updateMarkers(const cg::Scene& scene) {
         for (const auto& light : scene.spotLights) cube(light.position, light.color);
     }
     if (scene.showLightMarkers) {
+        // Пары белых вершин задают линии конуса прожектора.
         const auto line = [&lines, &markerVertex](cg::Vec3 a, cg::Vec3 b) {
             lines.push_back(markerVertex(a, {1, 1, 1}));
             lines.push_back(markerVertex(b, {1, 1, 1}));
         };
         for (const auto& light : scene.spotLights) {
             const auto direction = safeDirection(light.direction);
+            // Строим две оси поперёк направления прожектора.
             const auto reference = std::abs(direction.y) > .95f ? cg::Vec3{1, 0, 0} : cg::Vec3{0, 1, 0};
             const auto right = cg::normalize(cg::cross(direction, reference));
             const auto up = cg::cross(right, direction);
+            // Это длина только рисунка конуса; радиус зависит от внешнего угла.
             constexpr float coneLength = 1.8f;
             const auto center = light.position + direction * coneLength;
             const float radius = coneLength * std::tan(cg::radians(std::clamp(light.outerAngleDegrees, 0.f, 89.f)));
@@ -429,6 +459,7 @@ void SceneRenderer::updateMarkers(const cg::Scene& scene) {
             line(light.position, center);
         }
     }
+    // Копируем построенные кубы и линии в отдельные vertex buffers.
     markerVertexCount_ = static_cast<uint32_t>(triangles.size());
     lineVertexCount_ = static_cast<uint32_t>(lines.size());
     if (!triangles.empty()) {
@@ -443,6 +474,7 @@ void SceneRenderer::updateMarkers(const cg::Scene& scene) {
     }
 }
 
+// Записываем команды GPU; здесь также задаётся цвет фона сцены.
 void SceneRenderer::record(VkCommandBuffer command) {
     VkClearValue clear[2]{};
     clear[0].color = {{0.055f, 0.075f, 0.105f, 1.f}};
@@ -454,6 +486,7 @@ void SceneRenderer::record(VkCommandBuffer command) {
     begin.clearValueCount = 2;
     begin.pClearValues = clear;
     vkCmdBeginRenderPass(command, &begin, VK_SUBPASS_CONTENTS_INLINE);
+    // Задаём размер рисования и прямоугольник, за который нельзя выходить.
     VkViewport viewport{0, 0, static_cast<float>(width_), static_cast<float>(height_), 0, 1};
     VkRect2D scissor{{0, 0}, {width_, height_}};
     vkCmdSetViewport(command, 0, 1, &viewport);
@@ -462,11 +495,13 @@ void SceneRenderer::record(VkCommandBuffer command) {
     VkDeviceSize offset = 0;
     vkCmdBindVertexBuffers(command, 0, 1, &vertices_.buffer, &offset);
     vkCmdBindIndexBuffer(command, indices_.buffer, 0, VK_INDEX_TYPE_UINT32);
+    // Подключаем сцену в set=0 и модель в set=1, затем рисуем цилиндр.
     vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 0,
                             1, &sceneSet_, 0, nullptr);
     vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout_, 1,
                             1, &modelSet_, 0, nullptr);
     vkCmdDrawIndexed(command, indexCount_, 1, 0, 0, 0);
+    // После цилиндра рисуем неосвещаемые кубы и линии с проверкой глубины.
     if (markerVertexCount_) {
         vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, markerPipeline_);
         vkCmdBindVertexBuffers(command, 0, 1, &markerVertices_.buffer, &offset);
@@ -480,18 +515,21 @@ void SceneRenderer::record(VkCommandBuffer command) {
     vkCmdEndRenderPass(command);
 }
 
+// Снимаем отображение памяти и удаляем буфер.
 void SceneRenderer::destroy(Buffer& buffer) {
     if (buffer.mapped) vkUnmapMemory(device_, buffer.memory);
     if (buffer.buffer) vkDestroyBuffer(device_, buffer.buffer, nullptr);
     if (buffer.memory) vkFreeMemory(device_, buffer.memory, nullptr);
     buffer = {};
 }
+// Удаляем view, затем изображение и память.
 void SceneRenderer::destroy(Image& image) {
     if (image.view) vkDestroyImageView(device_, image.view, nullptr);
     if (image.image) vkDestroyImage(device_, image.image, nullptr);
     if (image.memory) vkFreeMemory(device_, image.memory, nullptr);
     image = {};
 }
+// Убираем текстуру из ImGui и удаляем framebuffer сцены.
 void SceneRenderer::destroyTarget() {
     if (textureSet_) ImGui_ImplVulkan_RemoveTexture(textureSet_);
     textureSet_ = VK_NULL_HANDLE;
@@ -500,6 +538,7 @@ void SceneRenderer::destroyTarget() {
     destroy(depth_);
     destroy(color_);
 }
+// Ждём завершения GPU и освобождаем все ресурсы renderer.
 void SceneRenderer::shutdown() {
     if (!device_) return;
     vkDeviceWaitIdle(device_);

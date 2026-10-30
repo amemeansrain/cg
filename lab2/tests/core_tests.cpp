@@ -1,3 +1,4 @@
+// Проверки геометрии и математики без открытия графического окна.
 #include "../src/cylinder.hpp"
 #include "../src/scene.hpp"
 #include <algorithm>
@@ -12,10 +13,12 @@
 
 namespace {
 
+// Останавливаем тест с сообщением, если условие не выполнено.
 void require(bool condition, const std::string& message) {
     if (!condition) throw std::runtime_error(message);
 }
 
+// Сравниваем float с допуском из-за погрешности вычислений.
 bool near(float actual, float expected, float tolerance = 1e-5f) {
     return std::abs(actual - expected) <= tolerance;
 }
@@ -36,11 +39,13 @@ cg::Vec3 position(const cg::Vertex& vertex) {
 
 cg::Vec3 xyz(cg::Vec4 v) { return {v.x, v.y, v.z}; }
 
+// Применяем матрицу к точке и делим координаты на w.
 cg::Vec3 project(const cg::Mat4& matrix, cg::Vec3 p) {
     const cg::Vec4 clip = matrix * cg::Vec4{p.x, p.y, p.z, 1.0f};
     return xyz(clip) / clip.w;
 }
 
+// Проверяем, что неверные параметры вызывают исключение.
 template<class Function>
 void requiresInvalidArgument(Function operation, const std::string& message) {
     bool threw = false;
@@ -49,12 +54,12 @@ void requiresInvalidArgument(Function operation, const std::string& message) {
     require(threw, message);
 }
 
+// Проверяем сетку и разные нормали крышек и боковой поверхности.
 void cylinderTest() {
     const auto mesh = cg::makeCylinder();
     require(mesh.vertices.size() == 202, "Cylinder must split side and cap vertices for hard normal edges");
     require(mesh.indices.size() == 600, "Cylinder must have 200 triangles");
 
-    // Check the unique positions and geometric topology of the closed surface.
     using PositionKey = std::array<long, 3>;
     std::map<PositionKey, std::size_t> welded;
     std::vector<std::size_t> vertexIds;
@@ -94,6 +99,7 @@ void cylinderTest() {
     }
     require(bottomRim.size() == 50 && topRim.size() == 50, "Each base needs 50 boundary points");
 
+    // У замкнутой сетки каждое ребро должно принадлежать двум треугольникам.
     struct EdgeUse { int count = 0; int orientation = 0; };
     std::map<std::pair<std::size_t, std::size_t>, EdgeUse> edges;
     double signedVolume = 0.0;
@@ -130,12 +136,14 @@ void cylinderTest() {
     const double expectedVolume = 50.0 * std::sin(2.0 * static_cast<double>(cg::pi) / 50.0);
     require(std::abs(signedVolume - expectedVolume) < 1e-5, "Cylinder volume is incorrect");
 
+    // Проверяем другие размеры сетки и обработку неверных параметров.
     const auto small = cg::makeCylinder(3, 2.0f, 6.0f);
     require(small.indices.size() == 36 && small.vertices.size() == 14, "Generalized segment count failed");
     requiresInvalidArgument([] { cg::makeCylinder(2); }, "Reject fewer than three segments");
     requiresInvalidArgument([] { cg::makeCylinder(50, 0.0f); }, "Reject zero radius");
 }
 
+// Проверяем камеру, перспективу и диапазон глубины.
 void matrixTest() {
     const cg::Vec3 eye{3, 4, 5};
     const auto view = cg::lookAt(eye, {0, 0, 0}, {0, 1, 0});
@@ -157,6 +165,7 @@ void matrixTest() {
     requiresInvalidArgument([] { cg::perspectiveRH_ZO(1, 0, 0.1f, 10); }, "Reject zero aspect");
 }
 
+// Проверяем повороты камеры и перпендикулярность её осей.
 void cameraTest() {
     cg::Camera camera;
     require(near(camera.forward(), cg::normalize(-camera.position), 1e-4f),
@@ -198,6 +207,7 @@ void cameraTest() {
     require(near(cg::safeNormalize({2, 0, 0}), {1, 0, 0}), "Light directions must normalize");
 }
 
+// Проверяем начальную матрицу модели и параметры материала.
 void sceneTest() {
     const cg::Scene scene;
     require(near(scene.model.transform, cg::Mat4::identity()),
@@ -209,6 +219,7 @@ void sceneTest() {
 
 } // namespace
 
+// Запускаем проверки и возвращаем результат для CTest.
 int main() {
     try {
         cylinderTest();

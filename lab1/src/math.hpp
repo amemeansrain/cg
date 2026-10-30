@@ -1,3 +1,4 @@
+// Векторы и матрицы для преобразования сцены и камеры.
 #pragma once
 
 #include <array>
@@ -6,26 +7,32 @@
 
 namespace cg {
 
+// Тригонометрия использует радианы: 180 градусов = pi.
 constexpr float pi = 3.14159265358979323846f;
 constexpr float radians(float degrees) { return degrees * pi / 180.0f; }
 
+// Тройка чисел: XYZ, направление, масштаб или RGB.
 struct Vec3 {
     float x = 0.0f;
     float y = 0.0f;
     float z = 0.0f;
 };
 
+// Операции над векторами выполняем по компонентам.
 inline Vec3 operator+(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 inline Vec3 operator-(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 inline Vec3 operator-(Vec3 a) { return {-a.x, -a.y, -a.z}; }
 inline Vec3 operator*(Vec3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
 inline Vec3 operator*(float s, Vec3 a) { return a * s; }
 inline Vec3 operator/(Vec3 a, float s) { return a * (1.0f / s); }
+// Скалярное произведение помогает узнать угол между направлениями.
 inline float dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+// Получаем направление, перпендикулярное двум векторам.
 inline Vec3 cross(Vec3 a, Vec3 b) {
     return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
 }
 inline float length(Vec3 v) { return std::sqrt(dot(v, v)); }
+// Делаем длину вектора равной 1, сохраняя направление.
 inline Vec3 normalize(Vec3 v) {
     const float magnitude = length(v);
     if (!(magnitude > 0.0f) || !std::isfinite(magnitude))
@@ -33,6 +40,7 @@ inline Vec3 normalize(Vec3 v) {
     return v / magnitude;
 }
 
+// Четвёртая координата: w=1 для точки, w=0 для направления.
 struct Vec4 {
     float x = 0.0f;
     float y = 0.0f;
@@ -40,8 +48,7 @@ struct Vec4 {
     float w = 0.0f;
 };
 
-// Column-major storage: these 16 floats can be copied directly to a GPU matrix.
-// Vectors are columns, so A * B applies B first, then A.
+// Матрица 4x4 хранится по столбцам, как в шейдере.
 struct Mat4 {
     std::array<float, 16> values{};
 
@@ -50,6 +57,7 @@ struct Mat4 {
     float* data() { return values.data(); }
     const float* data() const { return values.data(); }
 
+    // Единичная матрица оставляет объект без изменений.
     static Mat4 identity() {
         Mat4 result;
         for (int i = 0; i != 4; ++i) result(i, i) = 1.0f;
@@ -57,6 +65,7 @@ struct Mat4 {
     }
 };
 
+// Объединяем преобразования. В A*B сначала применяется B.
 inline Mat4 operator*(const Mat4& a, const Mat4& b) {
     Mat4 result;
     for (int row = 0; row != 4; ++row)
@@ -66,6 +75,7 @@ inline Mat4 operator*(const Mat4& a, const Mat4& b) {
     return result;
 }
 
+// Преобразуем точку или направление матрицей.
 inline Vec4 operator*(const Mat4& m, Vec4 v) {
     return {
         m(0, 0) * v.x + m(0, 1) * v.y + m(0, 2) * v.z + m(0, 3) * v.w,
@@ -75,6 +85,7 @@ inline Vec4 operator*(const Mat4& m, Vec4 v) {
     };
 }
 
+// Перенос: добавляем точке смещение по X, Y, Z.
 inline Mat4 translate(Vec3 offset) {
     Mat4 result = Mat4::identity();
     result(0, 3) = offset.x;
@@ -83,6 +94,7 @@ inline Mat4 translate(Vec3 offset) {
     return result;
 }
 
+// Масштаб: умножаем координаты на коэффициенты по трём осям.
 inline Mat4 scale(Vec3 factors) {
     Mat4 result = Mat4::identity();
     result(0, 0) = factors.x;
@@ -91,6 +103,7 @@ inline Mat4 scale(Vec3 factors) {
     return result;
 }
 
+// Поворот вокруг X; угол задаётся в радианах.
 inline Mat4 rotateX(float angle) {
     Mat4 result = Mat4::identity();
     const float c = std::cos(angle), s = std::sin(angle);
@@ -99,6 +112,7 @@ inline Mat4 rotateX(float angle) {
     return result;
 }
 
+// Поворот вокруг Y.
 inline Mat4 rotateY(float angle) {
     Mat4 result = Mat4::identity();
     const float c = std::cos(angle), s = std::sin(angle);
@@ -107,6 +121,7 @@ inline Mat4 rotateY(float angle) {
     return result;
 }
 
+// Поворот вокруг Z.
 inline Mat4 rotateZ(float angle) {
     Mat4 result = Mat4::identity();
     const float c = std::cos(angle), s = std::sin(angle);
@@ -115,8 +130,7 @@ inline Mat4 rotateZ(float angle) {
     return result;
 }
 
-// Right-handed camera, looking along -Z. Clip-space depth is [0, 1].
-// Set flipY=true when Vulkan uses a positive-height viewport.
+// Перспектива: дальние объекты меньше; глубина от 0 до 1.
 inline Mat4 perspectiveRH_ZO(float verticalFov, float aspect, float nearPlane,
                              float farPlane, bool flipY = false) {
     if (!(verticalFov > 0.0f && verticalFov < pi && aspect > 0.0f &&
@@ -132,6 +146,7 @@ inline Mat4 perspectiveRH_ZO(float verticalFov, float aspect, float nearPlane,
     return result;
 }
 
+// Ортография: размер объекта не зависит от расстояния до камеры.
 inline Mat4 orthoRH_ZO(float left, float right, float bottom, float top,
                        float nearPlane, float farPlane, bool flipY = false) {
     if (!(right > left && top > bottom && nearPlane >= 0.0f && farPlane > nearPlane))
@@ -150,6 +165,7 @@ inline Mat4 orthoRH_ZO(float left, float right, float bottom, float top,
     return result;
 }
 
+// Переводим мировые координаты в систему камеры.
 inline Mat4 lookAt(Vec3 eye, Vec3 target, Vec3 up) {
     const Vec3 forward = normalize(target - eye);
     const Vec3 right = normalize(cross(forward, up));

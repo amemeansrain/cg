@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Готовим отсутствующие библиотеки и инструменты внутри проекта.
 # Downloads are pinned and kept inside this project. No global installation.
 set -euo pipefail
 project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -6,6 +7,7 @@ deps_dir="$project_dir/.deps"
 third_party_dir="$project_dir/third_party"
 mkdir -p "$deps_dir/downloads" "$third_party_dir"
 
+# Проверяем контрольную сумму скачанного архива.
 check_sha() {
   local expected="$1" archive="$2" actual
   if command -v shasum >/dev/null 2>&1; then
@@ -16,6 +18,7 @@ check_sha() {
   [[ "$actual" == "$expected" ]]
 }
 
+# Скачиваем архив только при необходимости и проверяем его.
 fetch() {
   local url="$1" filename="$2" checksum="$3"
   local archive="$deps_dir/downloads/$filename"
@@ -51,6 +54,7 @@ if [[ ! -f "$third_party_dir/VulkanMemoryAllocator-3.4.0/include/vk_mem_alloc.h"
   tar -xzf "$deps_dir/downloads/vma-3.4.0.tar.gz" -C "$third_party_dir"
 fi
 
+# На Mac подготавливаем локальные CMake и MoltenVK.
 if [[ "$(uname -s)" == Darwin ]]; then
   if [[ ! -x "$deps_dir/python/cmake/data/bin/cmake" ]]; then
     python3 -m pip install --target "$deps_dir/python" --no-cache-dir 'cmake==3.31.6'
