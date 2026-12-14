@@ -17,7 +17,6 @@
 #pragma warning(push)
 #pragma warning(disable: 4100 4189 4324)
 #endif
-// Подключаем реализацию библиотеки управления памятью Vulkan.
 #define VMA_IMPLEMENTATION
 #include <vk_mem_alloc.h>
 #ifdef _MSC_VER

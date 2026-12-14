@@ -1,0 +1,9 @@
+Copyright 2026 Vladimir Bakharev
+
+This laboratory adapts the application/main/graphics_internal architecture from
+https://github.com/vladeemerr/vulkan-starter-app (Apache-2.0).
+Modified for laboratories 2 and 3, variant 8: cylinder geometry with procedural
+normals and UV coordinates, camera and lighting controls, Blinn-Phong shading,
+texture materials, GPU staging uploads and a shared dynamic model buffer.
+Build scripts and MoltenVK support enable macOS compilation and execution.
+Third-party notices and licenses are in third_party/licenses/.

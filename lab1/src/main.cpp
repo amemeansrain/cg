@@ -1,7 +1,4 @@
 // Запуск программы и главный цикл кадров.
-// Adapted from vulkan-starter-app (Copyright 2026 Vladimir Bakharev).
-// Changes: macOS MoltenVK loading, lab scene, minimized-window handling
-// and error reporting. See LICENSE and NOTICE.
 #include "application.hpp"
 #include "graphics_internal.hpp"
 #include <imgui.h>

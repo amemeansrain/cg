@@ -8,7 +8,7 @@
 
 namespace cg {
 
-// Одна вершина: координаты XYZ и процедурный цвет RGB.
+// Одна вершина: координаты XYZ и цвет RGB.
 struct Vertex {
     float position[3];
     float color[3];
@@ -20,8 +20,6 @@ struct Mesh {
     std::vector<std::uint32_t> indices;
 };
 
-// The cylinder's axis is Y. Each cap shares its boundary vertices with the side.
-// There are `segments` points on each rim and one center for each cap.
 // Ось цилиндра — Y; параметры: сегменты, радиус и высота.
 inline Mesh makeCylinder(std::uint32_t segments = 50, float radius = 1.0f,
                          float height = 2.0f) {
@@ -35,7 +33,6 @@ inline Mesh makeCylinder(std::uint32_t segments = 50, float radius = 1.0f,
     const float halfHeight = height * 0.5f;
     // Получаем RGB из локальных X, Y, Z и ограничиваем его диапазоном 0..1.
     const auto vertex = [radius, halfHeight](Vec3 p) {
-        // Map local coordinates from [-extent, extent] into RGB [0, 1].
         return Vertex{{p.x, p.y, p.z}, {
             std::clamp(0.5f + 0.5f * p.x / radius, 0.0f, 1.0f),
             std::clamp(0.5f + 0.5f * p.y / halfHeight, 0.0f, 1.0f),
